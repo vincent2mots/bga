@@ -1,6 +1,17 @@
 ## Mise en oeuvre d'un Modern On-Premise Data Lakehouse
 
-Se connecter sur l'URL suivante : [https://demo.gethue.com/](https://demo.gethue.com/)
-Utiliser le compte **demo** et le mot de passe **demo**.
+### Lot 1 :
+Storage : MinIO
+Traitement de données : Apache Spark
+Stockage des tables : Iceberg
 
-Quelques requêtes Hive à passer pour tester un peu la solution : 
+### Lot 2 :
+Notebook Apache Zepelin
+
+### Lot 3 :
+Apache Nifi
+Metabase
+
+### Lot 4:
+Orchestration :Airflow
+
