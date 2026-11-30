@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Pilotage des démos NoSQL.  ./demo help
+set -euo pipefail
+cd "$(dirname "$0")"
+source versions.env
+dc() { docker compose --env-file versions.env "$@"; }
+
+TECHNOS="redis mongo cassandra neo4j elastic prometheus cockroach postgres"
+
+usage() {
+  cat <<EOF
+Usage : ./demo <commande> [techno]
+
+  up <techno>      Démarre une techno (et arrête les autres pour libérer la mémoire)
+  add <techno>     Démarre une techno SANS arrêter les autres
+  down             Arrête tout
+  reset            Arrête tout et supprime les données (repart de zéro)
+  status           Conteneurs en cours
+  shell <techno>   Ouvre le client en ligne de commande de la techno
+  load <techno>    Charge le jeu de données de la démo
+  urls             Affiche les URL des interfaces web
+
+Technos : $TECHNOS   (spark : pas de conteneur, voir demos/09-spark)
+EOF
+}
+
+check() { [[ " $TECHNOS " == *" ${1:-} "* ]] || { echo "Techno inconnue : ${1:-<vide>}"; usage; exit 1; }; }
+
+url() {
+  local port=$1
+  if [[ -n "${CODESPACE_NAME:-}" ]]; then
+    echo "https://${CODESPACE_NAME}-${port}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+  else
+    echo "http://localhost:${port}"
+  fi
+}
+
+wait_for() { # wait_for <description> <commande...>
+  local what=$1; shift
+  printf "Attente de %s " "$what"
+  for _ in $(seq 1 120); do
+    if "$@" > /dev/null 2>&1; then echo " OK"; return 0; fi
+    printf "."; sleep 3
+  done
+  echo " délai dépassé (voir : docker compose logs)"; return 1
+}
+
+ready() {
+  case $1 in
+    redis)      wait_for "Redis" docker exec redis redis-cli ping ;;
+    mongo)      wait_for "MongoDB (élection du primaire)" docker exec mongo1 mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)' ;;
+    cassandra)  wait_for "Cassandra (3 nœuds, ~3 min)" bash -c "[ \$(docker exec cassandra1 nodetool status 2>/dev/null | grep -c '^UN') -eq 3 ]" ;;
+    neo4j)      wait_for "Neo4j (+ téléchargement du plugin GDS)" docker exec neo4j cypher-shell -u neo4j -p "$NEO4J_PASSWORD" 'RETURN 1' ;;
+    elastic)    wait_for "Elasticsearch" curl -sf localhost:9200/_cluster/health
+                wait_for "Kibana" bash -c "curl -s localhost:5601/api/status | grep -q '\"level\":\"available\"'" ;;
+    prometheus) wait_for "Prometheus" curl -sf localhost:9090/-/ready ;;
+    cockroach)  wait_for "CockroachDB" docker exec roach1 cockroach sql --insecure -e 'select 1' ;;
+    postgres)   wait_for "PostgreSQL" docker exec postgres pg_isready -U formation ;;
+  esac
+}
+
+cmd=${1:-help}; techno=${2:-}
+
+case $cmd in
+  up)
+    check "$techno"
+    dc --profile '*' stop > /dev/null 2>&1 || true
+    dc --profile "$techno" up -d --build
+    ready "$techno"
+    $0 urls "$techno" ;;
+  add)
+    check "$techno"
+    dc --profile "$techno" up -d --build
+    ready "$techno" ;;
+  down)   dc --profile '*' stop ;;
+  reset)  dc --profile '*' down -v --remove-orphans ;;
+  status) dc --profile '*' ps ;;
+  shell)
+    check "$techno"
+    case $techno in
+      redis)      docker exec -it redis redis-cli ;;
+      mongo)      docker exec -it mongo3 mongosh "mongodb://mongo1,mongo2,mongo3/boutique?replicaSet=rs0" ;;
+      cassandra)  docker exec -it cassandra1 cqlsh ;;
+      neo4j)      docker exec -it neo4j cypher-shell -u neo4j -p "$NEO4J_PASSWORD" ;;
+      elastic)    echo "Pas de shell : utiliser Kibana > Dev Tools ($(url 5601)/app/dev_tools#/console)" ;;
+      prometheus) echo "Pas de shell : utiliser $(url 9090)" ;;
+      cockroach)  docker exec -it roach1 cockroach sql --insecure ;;
+      postgres)   docker exec -it postgres psql -U formation ;;
+    esac ;;
+  load)
+    check "$techno"
+    case $techno in
+      redis)      docker exec -i redis redis-cli < demos/01-redis/donnees.redis > /dev/null && echo "Données Redis chargées" ;;
+      mongo)      docker exec mongo1 mongosh --quiet "mongodb://mongo1,mongo2,mongo3/boutique?replicaSet=rs0" /demos/02-mongodb/01-chargement.js ;;
+      cassandra)  python3 demos/03-cassandra/generer_mesures.py
+                  docker exec cassandra1 cqlsh -f /demos/03-cassandra/01-schema.cql
+                  docker exec cassandra1 cqlsh -e "COPY iot.mesures_par_capteur (capteur_id, jour, ts, site, temperature, humidite) FROM '/demos/03-cassandra/mesures.csv' WITH HEADER = true"
+                  docker exec cassandra1 cqlsh -e "COPY iot.alertes_par_site (site, jour, ts, capteur_id, temperature) FROM '/demos/03-cassandra/alertes.csv' WITH HEADER = true" ;;
+      neo4j)      docker exec neo4j cypher-shell -u neo4j -p "$NEO4J_PASSWORD" -f /demos/04-neo4j/01-chargement.cypher && echo "Graphe chargé" ;;
+      elastic)    python3 demos/05-elasticsearch/charger_offres.py ;;
+      prometheus) echo "Rien à charger : l'appli 'boutique' génère son propre trafic." ;;
+      cockroach)  docker exec roach1 cockroach workload init movr 'postgresql://root@roach1:26257?sslmode=disable' ;;
+      postgres)   docker exec postgres psql -U formation -q -f /demos/08-postgresql/01-chargement.sql && echo "Données PostgreSQL chargées" ;;
+    esac ;;
+  urls)
+    t=${2:-all}
+    [[ $t == all || $t == redis ]]      && echo "RedisInsight     : $(url 5540)   (ajouter la base : host=redis port=6379)"
+    [[ $t == all || $t == neo4j ]]      && echo "Neo4j Browser    : $(url 7474)   (voir README Neo4j pour la connexion)"
+    [[ $t == all || $t == elastic ]]    && echo "Kibana Dev Tools : $(url 5601)/app/dev_tools#/console"
+    [[ $t == all || $t == prometheus ]] && { echo "Prometheus       : $(url 9090)"; echo "Grafana          : $(url 3000)"; echo "Appli boutique   : $(url 8000)/metrics"; }
+    [[ $t == all || $t == cockroach ]]  && echo "Console Cockroach: $(url 8080)"
+    true ;;
+  help|*) usage ;;
+esac

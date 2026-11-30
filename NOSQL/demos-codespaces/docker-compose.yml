@@ -1,0 +1,211 @@
+# Démos NoSQL — un profil par technologie.
+# Usage recommandé : ./demo up <techno>   (voir ./demo help)
+name: nosql
+
+x-demos-volume: &demos-volume ./demos:/demos:ro
+
+services:
+
+  # ---------------------------------------------------------------- Redis
+  redis:
+    image: ${REDIS_IMAGE}
+    container_name: redis
+    profiles: [redis]
+    ports: ["6379:6379"]
+    volumes: [*demos-volume]
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: redisinsight
+    profiles: [redis]
+    ports: ["5540:5540"]
+    depends_on: [redis]
+
+  # ---------------------------------------------------------------- MongoDB (replica set à 3 nœuds)
+  mongo1: &mongo
+    image: ${MONGO_IMAGE}
+    container_name: mongo1
+    hostname: mongo1
+    profiles: [mongo]
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+    volumes: [*demos-volume]
+  mongo2:
+    <<: *mongo
+    container_name: mongo2
+    hostname: mongo2
+  mongo3:
+    <<: *mongo
+    container_name: mongo3
+    hostname: mongo3
+  mongo-init:
+    image: ${MONGO_IMAGE}
+    container_name: mongo-init
+    profiles: [mongo]
+    depends_on: [mongo1, mongo2, mongo3]
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          mongosh --quiet --host mongo1 --eval '
+            try { rs.status().ok } catch (e) {
+              rs.initiate({_id: "rs0", members: [
+                {_id: 0, host: "mongo1:27017", priority: 2},
+                {_id: 1, host: "mongo2:27017", priority: 1},
+                {_id: 2, host: "mongo3:27017", priority: 1}]}).ok }' && exit 0
+          echo "En attente de mongo1..." ; sleep 2
+        done ; exit 1
+
+  # ---------------------------------------------------------------- Cassandra (cluster de 3 nœuds)
+  cassandra1: &cassandra
+    image: ${CASSANDRA_IMAGE}
+    container_name: cassandra1
+    hostname: cassandra1
+    profiles: [cassandra]
+    environment: &cassandra-env
+      CASSANDRA_CLUSTER_NAME: Formation
+      CASSANDRA_SEEDS: cassandra1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+      CASSANDRA_DC: dc1
+      CASSANDRA_RACK: rack1
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+    volumes: [*demos-volume]
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+  cassandra2:
+    <<: *cassandra
+    container_name: cassandra2
+    hostname: cassandra2
+    depends_on:
+      cassandra1: { condition: service_healthy }
+  cassandra3:
+    <<: *cassandra
+    container_name: cassandra3
+    hostname: cassandra3
+    depends_on:
+      cassandra2: { condition: service_healthy }
+
+  # ---------------------------------------------------------------- Neo4j (+ Graph Data Science)
+  neo4j:
+    image: ${NEO4J_IMAGE}
+    container_name: neo4j
+    profiles: [neo4j]
+    ports: ["7474:7474", "7687:7687"]
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_dbms_security_procedures_unrestricted: gds.*
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    volumes: [*demos-volume]
+
+  # ---------------------------------------------------------------- Elasticsearch + Kibana
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION}
+    container_name: elasticsearch
+    profiles: [elastic]
+    ports: ["9200:9200"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s localhost:9200/_cluster/health | grep -qE 'green|yellow'"]
+      interval: 10s
+      retries: 30
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION}
+    container_name: kibana
+    profiles: [elastic]
+    ports: ["5601:5601"]
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_OPTIN: "false"
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+
+  # ---------------------------------------------------------------- Prometheus + Grafana + appli instrumentée
+  boutique:
+    build: ./demos/06-prometheus/app
+    container_name: boutique
+    profiles: [prometheus]
+    ports: ["8000:8000"]
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    profiles: [prometheus]
+  prometheus:
+    image: ${PROMETHEUS_IMAGE}
+    container_name: prometheus
+    profiles: [prometheus]
+    ports: ["9090:9090"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=1d
+      - --web.enable-lifecycle
+    volumes:
+      - ./demos/06-prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./demos/06-prometheus/alertes.yml:/etc/prometheus/alertes.yml:ro
+  grafana:
+    image: ${GRAFANA_IMAGE}
+    container_name: grafana
+    profiles: [prometheus]
+    ports: ["3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./demos/06-prometheus/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./demos/06-prometheus/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  # ---------------------------------------------------------------- CockroachDB (NewSQL, 3 nœuds)
+  roach1: &roach
+    image: ${COCKROACH_IMAGE}
+    container_name: roach1
+    hostname: roach1
+    profiles: [cockroach]
+    command: start --insecure --join=roach1,roach2,roach3 --cache=256MiB --max-sql-memory=256MiB
+    ports: ["8080:8080", "26257:26257"]
+    volumes: [*demos-volume]
+  roach2:
+    <<: *roach
+    container_name: roach2
+    hostname: roach2
+    ports: []
+  roach3:
+    <<: *roach
+    container_name: roach3
+    hostname: roach3
+    ports: []
+  roach-init:
+    image: ${COCKROACH_IMAGE}
+    container_name: roach-init
+    profiles: [cockroach]
+    depends_on: [roach1, roach2, roach3]
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 30); do
+          out=$$(/cockroach/cockroach init --insecure --host=roach1:26257 2>&1)
+          echo "$$out" | grep -qiE 'initialized|already' && echo "Cluster prêt" && exit 0
+          sleep 2
+        done ; echo "$$out" ; exit 1
+
+  # ---------------------------------------------------------------- PostgreSQL (JSONB + pgvector)
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    container_name: postgres
+    profiles: [postgres]
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_USER: formation
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: formation
+    volumes: [*demos-volume]

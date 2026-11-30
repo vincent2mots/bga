@@ -1,0 +1,123 @@
+{
+  "settings": {
+    "number_of_shards": 3,
+    "number_of_replicas": 0,
+    "analysis": {
+      "filter": {
+        "fr_elision": {
+          "type": "elision",
+          "articles_case": true,
+          "articles": [
+            "l",
+            "m",
+            "t",
+            "qu",
+            "n",
+            "s",
+            "j",
+            "d",
+            "c",
+            "jusqu",
+            "quoiqu",
+            "lorsqu",
+            "puisqu"
+          ]
+        },
+        "fr_stop": {
+          "type": "stop",
+          "stopwords": "_french_"
+        },
+        "fr_stemmer": {
+          "type": "stemmer",
+          "language": "light_french"
+        },
+        "fr_synonymes": {
+          "type": "synonym_graph",
+          "synonyms": [
+            "dev, développeur, développeuse",
+            "js, javascript",
+            "ia, intelligence artificielle",
+            "ml, machine learning",
+            "dba, administrateur",
+            "sre, devops"
+          ]
+        }
+      },
+      "analyzer": {
+        "fr_index": {
+          "tokenizer": "standard",
+          "filter": [
+            "fr_elision",
+            "lowercase",
+            "fr_stop",
+            "asciifolding",
+            "fr_stemmer"
+          ]
+        },
+        "fr_recherche": {
+          "tokenizer": "standard",
+          "filter": [
+            "fr_elision",
+            "lowercase",
+            "fr_synonymes",
+            "fr_stop",
+            "asciifolding",
+            "fr_stemmer"
+          ]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "titre": {
+        "type": "text",
+        "analyzer": "fr_index",
+        "search_analyzer": "fr_recherche",
+        "fields": {
+          "brut": {
+            "type": "keyword"
+          }
+        }
+      },
+      "titre_suggest": {
+        "type": "search_as_you_type"
+      },
+      "description": {
+        "type": "text",
+        "analyzer": "fr_index",
+        "search_analyzer": "fr_recherche"
+      },
+      "entreprise": {
+        "type": "keyword"
+      },
+      "competences": {
+        "type": "keyword"
+      },
+      "ville": {
+        "type": "keyword"
+      },
+      "localisation": {
+        "type": "geo_point"
+      },
+      "contrat": {
+        "type": "keyword"
+      },
+      "teletravail": {
+        "type": "keyword"
+      },
+      "experience_ans": {
+        "type": "integer"
+      },
+      "salaire_min": {
+        "type": "integer"
+      },
+      "salaire_max": {
+        "type": "integer"
+      },
+      "date_publication": {
+        "type": "date"
+      }
+    }
+  }
+}

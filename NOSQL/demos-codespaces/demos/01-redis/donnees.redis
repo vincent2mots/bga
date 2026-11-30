@@ -1,0 +1,10 @@
+FLUSHALL
+HSET session:u42 user_id 42 nom "Alice Martin" panier_items 3 derniere_page "/produits/cafetiere"
+EXPIRE session:u42 1800
+HSET session:u43 user_id 43 nom "Bruno Leroy" panier_items 0 derniere_page "/accueil"
+EXPIRE session:u43 1800
+ZADD classement:jeu 1520 alice 1340 bruno 1810 chloe 990 david 1755 emma 1210 farid 1660 gaelle 870 hugo
+SET compteur:visites 0
+RPUSH file:commandes "cmd-1001" "cmd-1002" "cmd-1003"
+SADD produits:vus:u42 cafetiere bouilloire grille-pain
+SADD produits:vus:u43 cafetiere theiere mug

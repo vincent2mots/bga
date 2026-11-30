@@ -1,0 +1,87 @@
+{
+  "name": "Démos NoSQL - enjeux et solutions",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "16gb"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "17"
+    }
+  },
+  "postCreateCommand": "pip install --no-cache-dir -r NOSQL/demos-codespaces/requirements.txt && chmod +x NOSQL/demos-codespaces/demo",
+  "forwardPorts": [
+    5540,
+    9200,
+    5601,
+    7474,
+    7687,
+    9090,
+    3000,
+    8000,
+    8080,
+    4040
+  ],
+  "portsAttributes": {
+    "5540": {
+      "label": "RedisInsight",
+      "onAutoForward": "silent"
+    },
+    "9200": {
+      "label": "Elasticsearch API",
+      "onAutoForward": "silent"
+    },
+    "5601": {
+      "label": "Kibana",
+      "onAutoForward": "silent"
+    },
+    "7474": {
+      "label": "Neo4j Browser",
+      "onAutoForward": "silent"
+    },
+    "7687": {
+      "label": "Neo4j Bolt (à passer en Public)",
+      "onAutoForward": "silent"
+    },
+    "9090": {
+      "label": "Prometheus",
+      "onAutoForward": "silent"
+    },
+    "3000": {
+      "label": "Grafana",
+      "onAutoForward": "silent"
+    },
+    "8000": {
+      "label": "Appli démo (métriques)",
+      "onAutoForward": "silent"
+    },
+    "8080": {
+      "label": "CockroachDB console",
+      "onAutoForward": "silent"
+    },
+    "4040": {
+      "label": "Spark UI",
+      "onAutoForward": "silent"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-toolsai.jupyter",
+        "ms-azuretools.vscode-docker",
+        "humao.rest-client"
+      ],
+      "settings": {
+        "terminal.integrated.cwd": "${containerWorkspaceFolder}/NOSQL/demos-codespaces"
+      }
+    },
+    "codespaces": {
+      "openFiles": [
+        "NOSQL/demos-codespaces/README.md"
+      ]
+    }
+  }
+}

@@ -1,0 +1,130 @@
+# Requêtes à coller dans Kibana > Dev Tools > Console
+# (placer le curseur dans une requête puis Ctrl+Entrée)
+
+# ---------------------------------------------------------------- 1. L'index et l'analyse du texte
+GET offres/_count
+GET offres/_mapping
+
+POST offres/_analyze
+{ "analyzer": "fr_index", "text": "Les Développeuses d'applications travaillaient à l'Hôpital" }
+
+POST offres/_analyze
+{ "analyzer": "fr_recherche", "text": "dev IA" }
+
+# ---------------------------------------------------------------- 2. Recherche plein texte et pertinence
+GET offres/_search
+{
+  "_source": ["titre", "ville", "competences"],
+  "query": { "match": { "description": "pipelines temps réel kafka" } }
+}
+
+# Recherche sur plusieurs champs, le titre compte 3 fois plus que la description
+GET offres/_search
+{
+  "_source": ["titre", "ville"],
+  "query": {
+    "multi_match": { "query": "développeur python", "fields": ["titre^3", "description"] }
+  }
+}
+
+# Pourquoi ce score ? (BM25 : fréquence du terme, rareté dans l'index, longueur du champ)
+GET offres/_explain/1
+{ "query": { "match": { "description": "kafka" } } }
+
+# ---------------------------------------------------------------- 3. Tolérance aux fautes, synonymes, surlignage
+GET offres/_search
+{
+  "_source": ["titre"],
+  "query": { "match": { "titre": { "query": "dévelopeur pyhton", "fuzziness": "AUTO" } } }
+}
+
+GET offres/_search
+{
+  "_source": ["titre"],
+  "query": { "match": { "titre": "dev js" } },
+  "highlight": { "fields": { "titre": {} } }
+}
+
+GET offres/_search
+{
+  "_source": ["titre", "entreprise"],
+  "query": { "match": { "description": "ia générative" } },
+  "highlight": { "fields": { "description": { "fragment_size": 80 } } }
+}
+
+# ---------------------------------------------------------------- 4. Autocomplétion (search-as-you-type)
+GET offres/_search
+{
+  "_source": ["titre_suggest"],
+  "size": 5,
+  "collapse": { "field": "titre.brut" },
+  "query": {
+    "multi_match": {
+      "query": "ing int",
+      "type": "bool_prefix",
+      "fields": ["titre_suggest", "titre_suggest._2gram", "titre_suggest._3gram"]
+    }
+  }
+}
+
+# ---------------------------------------------------------------- 5. Recherche + filtres + facettes (type site d'emploi)
+GET offres/_search
+{
+  "size": 5,
+  "_source": ["titre", "ville", "contrat", "salaire_min", "salaire_max"],
+  "query": {
+    "bool": {
+      "must":   [ { "match": { "description": "données" } } ],
+      "filter": [
+        { "term":  { "contrat": "CDI" } },
+        { "terms": { "teletravail": ["partiel", "complet"] } },
+        { "range": { "salaire_min": { "gte": 45000 } } },
+        { "range": { "date_publication": { "gte": "now-30d/d" } } }
+      ]
+    }
+  },
+  "aggs": {
+    "par_ville":       { "terms": { "field": "ville", "size": 5 } },
+    "par_competence":  { "terms": { "field": "competences", "size": 8 } },
+    "tranches_salaire": { "range": { "field": "salaire_min",
+        "ranges": [ { "to": 45000 }, { "from": 45000, "to": 55000 }, { "from": 55000 } ] } }
+  }
+}
+
+# ---------------------------------------------------------------- 6. Géographie : à moins de 30 km de Lyon
+GET offres/_search
+{
+  "_source": ["titre", "ville"],
+  "query": {
+    "bool": {
+      "must": { "match": { "titre": "data" } },
+      "filter": { "geo_distance": { "distance": "30km", "localisation": { "lat": 45.764, "lon": 4.8357 } } }
+    }
+  },
+  "aggs": { "villes": { "terms": { "field": "ville" } } }
+}
+
+# ---------------------------------------------------------------- 7. Analytique : salaire moyen par métier et par mois
+GET offres/_search
+{
+  "size": 0,
+  "aggs": {
+    "metiers": {
+      "terms": { "field": "titre.brut", "size": 10, "order": { "salaire_moyen": "desc" } },
+      "aggs": { "salaire_moyen": { "avg": { "field": "salaire_min" } } }
+    },
+    "publications_par_semaine": {
+      "date_histogram": { "field": "date_publication", "calendar_interval": "week" }
+    }
+  }
+}
+
+# ---------------------------------------------------------------- 8. Distribution : shards et quasi temps réel
+GET _cat/shards/offres?v
+GET _cat/indices/offres?v
+
+PUT offres/_doc/9999
+{ "titre": "Formateur NoSQL", "description": "Animer une formation sur Redis, MongoDB, Cassandra et Neo4j", "ville": "Paris", "contrat": "Freelance" }
+
+GET offres/_search
+{ "query": { "match": { "description": "formation neo4j" } } }

@@ -1,0 +1,5 @@
+redis>=5.0
+requests
+pyspark>=3.5
+pyarrow
+ipykernel
