@@ -1,12 +1,12 @@
 {
   "name": "Démos NoSQL - enjeux et solutions",
-  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12-bookworm",
   "hostRequirements": {
     "cpus": 4,
     "memory": "16gb"
   },
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false },
     "ghcr.io/devcontainers/features/java:1": {
       "version": "17"
     }
